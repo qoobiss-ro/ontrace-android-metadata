@@ -5,30 +5,33 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import com.qoobiss.ontraceexampleapp.result.IdentityResultScreen
 import com.qoobiss.ontraceexampleapp.ui.theme.OntraceExampleAppTheme
 import com.qoobiss.ontracesdk.OntraceSDK
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
-		setContent {
-			OntraceExampleAppTheme {
-				OntraceSDK.EntryPoint("API_KEY",
-					{
-					Log.d("tag message","onMessage from client $it")
-				}, {
-					Log.d("tag complete", "onComplete from client $it")
-				}, this)
-			}
-		}
+		OntraceSDK.EntryPoint(
+			clientId = BuildConfig.ONTRACE_CLIENT_ID,
+			clientSecret = BuildConfig.ONTRACE_CLIENT_SECRET,
+			onMessage = { message ->
+				Log.d(TAG, "onMessage from client $message")
+			},
+			onComplete = { result ->
+				Log.d(TAG, "onComplete from client $result")
+				setContent {
+					OntraceExampleAppTheme {
+						IdentityResultScreen(requestId = result.requestId)
+					}
+				}
+			},
+			activity = this,
+		)
+	}
+
+	private companion object {
+		const val TAG = "OntraceExample"
 	}
 }

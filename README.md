@@ -8,16 +8,16 @@ For the latest published version and metadata, see
 
 The full implementation of this library is stored in a private repository.
 
-# Introductions
+# Introduction
 
 Ontrace SDK provides a set of screens and functionalities that enable applications to implement user identity verification flows for **Romanian identity documents**.
 
-The SDK guides the user through a predefined set of steps (camera-based capture and, where applicable, NFC reading) to validate Romanian identity documents.  
+The SDK guides the user through a predefined set of steps (camera-based capture and, where applicable, NFC reading) to validate Romanian identity documents.
 Please make sure you always use the latest version on Maven Central.
 
 ## Installation
 
-### Initialize the Library: In order to be able to use the library our sales team will provide an API KEY
+Our sales team provides a **client id** and **client secret**. Pass both into `OntraceSDK.EntryPoint`. Do not commit them to source control.
 
 ### Maven Central (Gradle dependency)
 
@@ -25,27 +25,25 @@ To integrate `OntraceSDK` into your project, add the following to your **app mod
 
 ```gradle
 dependencies {
-    implementation("io.github.vlad-buhaescu-qoob:ontrace-sdk:0.0.36")
+    implementation("io.github.vlad-buhaescu-qoob:ontrace-sdk:0.0.47")
     // your own dependencies
 }
 ```
 
 ## Requirements
 
-minSdk = 24
-Developed in:
-    kotlin version 2.1.0
-    Android Studion Ladybug
+- minSdk = 29
+- Kotlin 2.3.20
+- Android Studio Ladybug
 
 ## Project setup
 
-Here's a quick example to get started with `OntraceSDK` in a Jetpack Compose app:
+`OntraceSDK.EntryPoint` sets the activity content itself. Call it from `onCreate`:
 
 ```kotlin
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import com.qoobiss.ontracesdk.LibraryEntryPoint
+import com.qoobiss.ontracesdk.OntraceSDK
 import com.qoobiss.ontracesdk.environment.OntraceCompletionResult
 
 class MainActivity : ComponentActivity() {
@@ -53,19 +51,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val apiKey = "<YOUR_API_KEY_FROM_QOOBISS>"
+        val clientId = "<YOUR_CLIENT_ID>"
+        val clientSecret = "<YOUR_CLIENT_SECRET>"
 
-        setContent {
-            LibraryEntryPoint(
-                apiKey = apiKey,
-                onMessage = { message ->
-                    // Optional: show intermediate flow messages (e.g. Toast, Snackbar, Log)
-                },
-                onComplete = { result: OntraceCompletionResult ->
-                    // Handle completion (success, cancel, error) and use result.requestId
-                }
-            )
-        }
+        OntraceSDK.EntryPoint(
+            clientId = clientId,
+            clientSecret = clientSecret,
+            onMessage = { message ->
+                // Optional: show intermediate flow messages (e.g. Toast, Snackbar, Log)
+            },
+            onComplete = { result: OntraceCompletionResult ->
+                // Handle completion (success, cancel, error) and use result.requestId
+            },
+            activity = this,
+        )
     }
 }
 ```
@@ -113,19 +112,56 @@ The sdk is made to build together with the client app for both physical devices 
 
 ### Results
 
-The `onMessage` callback will be called every time there is a new state to transition to.
+The `onMessage` callback is called on each flow state transition.
 
-There are two scenarios for completing the flow and getting a callback from `onCompleteResult` :
+`onComplete` is called when the flow ends, with an `OntraceCompletionResult`:
 
-Scenario 1: The user cancels the process on the landing page or the second page (Terms and Conditions).
-Scenario 2: The user successfully completes the entire flow.
+- `requestId` is the order id for this session.
+- `identificationResult` is success, failure, or cancel.
 
-The response is of type OntraceCompletionResult. This response contains a requestId and using this API
+The user can cancel on the landing page or on Terms and Conditions, or they can finish the full flow.
 
-Example:
-https://qoobiss.com/validation/identity/shortresult?orderId=`requestId`
+`onComplete` does not include the verification verdict. Load it from your backend with the same client id and client secret, using `requestId` as `orderId`. The production base URL is `https://eu-api.ontrace.online/api/v2/`.
 
-This will return an encrypted result.
+**1. Mint a client token**
 
-Please make sure you always use the latest version.
+`POST {baseUrl}token/client`
+
+```json
+{
+  "clientId": "<YOUR_CLIENT_ID>",
+  "clientSecret": "<YOUR_CLIENT_SECRET>",
+  "orderId": "<requestId>"
+}
+```
+
+The response contains `access_token`. An API key is not accepted on this call.
+
+**2. Fetch the result**
+
+`GET {baseUrl}validation/identity/result?orderId={requestId}`
+
+```http
+Authorization: Bearer <access_token>
+```
+
+Poll about every 2 seconds while `order.status` is `Running` or `NotStarted`. Stop when it is `Processed` or `Incomplete`.
+
+The body is report v2.1. It is either JSON (the payload starts with `{`) or Base64 of an AES-CBC ciphertext. Decrypt with the result key from Qoobiss: AES-CBC, PKCS7 padding, a 16-byte zero IV, and the UTF-8 bytes of that key. The JSON object starts at the first `{` in the decrypted text. Keys may be camelCase or PascalCase.
+
+Use these fields:
+
+- `order.status` — processing state
+- `outcome.overall` and `outcome.document` — the verdict
+- `checks`, `subject`, `document`, `risk`, and `artifacts` — details and capture snapshots (`idFront`, `idBack`, `selfie`, `documentPortrait`)
+
+The example app in `app/` does this after `onComplete` and shows order status, outcome, failed checks, and the subject. Put the credentials in `local.properties` (this file is not committed) and rebuild:
+
+```
+ONTRACE_DEMO_CLIENT_ID_PROD=<client id>
+ONTRACE_DEMO_CLIENT_SECRET_PROD=<client secret>
+ONTRACE_DEMO_RESULT_DECRYPTION_KEY_PROD=<result decryption key>
+```
+
+The example always calls production. Unscoped `ONTRACE_DEMO_CLIENT_ID`, `ONTRACE_DEMO_CLIENT_SECRET`, and `ONTRACE_DEMO_RESULT_DECRYPTION_KEY` are used when the `_PROD` keys are absent.
 
