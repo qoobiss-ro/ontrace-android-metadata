@@ -25,7 +25,7 @@ To integrate `OntraceSDK` into your project, add the following to your **app mod
 
 ```gradle
 dependencies {
-    implementation("io.github.vlad-buhaescu-qoob:ontrace-sdk:0.0.47")
+    implementation("io.github.vlad-buhaescu-qoob:ontrace-sdk:0.0.48")
     // your own dependencies
 }
 ```
